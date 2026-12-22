@@ -119,9 +119,9 @@ fn open_args(app: &AppInfo, port: u16, profile: &Path) -> Vec<String> {
               "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".into(),
               "--webrtc-ip-handling-policy=disable_non_proxied_udp".into()]);
     if app.kind == Kind::Browser {
-        a.extend([format!("--user-data-dir={}", profile.display()), "--no-first-run".into(), "--no-default-browser-check".into(),
-                  // no name lookups outside the tunnel either
-                  "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1".into()]);
+        // --host-resolver-rules is not needed against name lookups outside the tunnel: with a SOCKS5 proxy Chrome makes none
+        // (checked in its network log), and the flag shows a warning in every window
+        a.extend([format!("--user-data-dir={}", profile.display()), "--no-first-run".into(), "--no-default-browser-check".into()]);
     }
     a
 }
@@ -163,6 +163,7 @@ mod tests {
         assert!(a[split..].contains(&"--proxy-server=socks5://127.0.0.1:17080".to_string()));
         assert!(a[split..].contains(&"--user-data-dir=/tmp/p q".to_string()));
         assert!(a[..split].contains(&"HTTPS_PROXY=http://127.0.0.1:17080".to_string()));
+        assert!(!a.iter().any(|x| x.contains("host-resolver-rules")), "Chrome warns about it");
         app.kind = Kind::Electron;
         assert!(!open_args(&app, 1, Path::new("/x")).iter().any(|x| x.contains("user-data-dir")), "keeps its own data");
     }
