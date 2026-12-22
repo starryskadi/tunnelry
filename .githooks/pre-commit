@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stops a commit that contains a key or password. Switch on once per clone: git config core.hooksPath .githooks
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "This commit was not checked for secrets, so it was stopped. Install gitleaks first: brew install gitleaks" >&2
+  exit 1
+fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+gitleaks git --pre-commit --staged --redact --no-banner --verbose . || {
+  echo "Commit stopped: gitleaks found a secret, or could not run. Take it out and commit again." >&2
+  exit 1
+}

@@ -1,0 +1,18 @@
+# Secrets must not get into git. Used by .githooks/pre-commit and .github/workflows/secrets.yml.
+title = "Tunnelry"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "wireguard-key"
+description = "A private or preshared key of a WireGuard config"
+# 32 bytes in base64
+regex = '''(?i)\b(?:PrivateKey|PresharedKey)\s*=\s*([A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=)'''
+secretGroup = 1
+keywords = ["privatekey", "presharedkey"]
+
+[[allowlists]]
+description = "The example key of the WireGuard manual (man wg), used in tests"
+regexTarget = "secret"
+regexes = ['''^yAnz5TF\+lXXJte14tji3zlMNq\+hd2rYUIgJBgB3fBmk=$''']

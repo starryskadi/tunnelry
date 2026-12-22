@@ -56,6 +56,13 @@ cargo test --workspace
 scripts/bundle.sh          # makes dist/Tunnelry.app
 ```
 
+Before you commit, switch on the check for secrets. It stops a commit that contains a VPN key or a password:
+
+```sh
+brew install gitleaks
+git config core.hooksPath .githooks
+```
+
 | Folder | What it is |
 | --- | --- |
 | `app` | The window, the menu bar icon and the proxies ([gpui](https://www.gpui.rs)) |
