@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main, linux-windows]
+    branches: [main]
   pull_request:
 
 permissions:
