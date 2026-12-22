@@ -22,6 +22,11 @@ pub fn log_line(line: &str) {
     eprintln!("{line}");
 }
 
+/// Changed by the user in System Settings: theirs to keep.
+pub const DNS_IS_OVERWRITTEN: bool = false;
+
+pub fn follow(_: &str) {}
+
 pub fn iface_exists(i: &str) -> bool {
     Command::new("/sbin/ifconfig").arg(i).output().map(|o| o.status.success()).unwrap_or(false)
 }

@@ -69,9 +69,12 @@ systemctl restart tunnelry-test; sleep 1
 is "survives a restart of the helper" "$(ask status) $(get 198.51.100.7)" "$i 10.8.0.2"
 ip route replace default via 192.0.2.254 dev c0; sleep 6
 is "follows a new network" "$(ip route show 192.0.2.1 | grep -c 'via 192.0.2.254') $(get 198.51.100.7)" "1 10.8.0.2"
+if [ "$(readlink -f /etc/resolv.conf)" = /etc/resolv.conf ]; then echo "nameserver 192.0.2.53" > /etc/resolv.conf; sleep 6; is "DNS is kept" "$(cat /etc/resolv.conf)" "nameserver 10.9.0.53"; fi
 pkill -f "engine $i"; sleep 7
 is "engine crashed: cleaned up" "$(ask status) $(ip rule | grep -c tunnelry) $(resolvectl dns 2>/dev/null | grep -c 10.9.0.53)" "none 0 0"
 is "direct again" "$(get 198.51.100.7)" 192.0.2.9
+i=$(ask up split 10.9.0.1/32); /usr/local/libexec/tunnelry-test --down-all
+is "everything off before removal" "$(ask status) $(ip rule | grep -c tunnelry)" "none 0"
 ip route replace $real
 is "no key in log or state" "$({ journalctl -u tunnelry-test; cat /var/lib/tunnelry/*; } | grep -cF "$CK")" 0
 [ $failed = 0 ] || journalctl -u tunnelry-test --no-pager | tail -30

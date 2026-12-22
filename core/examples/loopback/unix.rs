@@ -16,7 +16,7 @@ fn ask(r: &Request) -> Response {
     serde_json::from_str(&l).unwrap()
 }
 
-fn main() {
+pub fn main() {
     let (ka, kb) = (generate_private_key(), generate_private_key());
     let cfg = |k: &str, other: &str, ip: &str, port: u16, to: u16| Config {
         private_key: k.into(), addresses: vec![ip.into()], listen_port: Some(port),

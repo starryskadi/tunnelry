@@ -56,6 +56,8 @@ pub fn log_line(line: &str) {
     }
 }
 
+pub const DNS_IS_OVERWRITTEN: bool = false;
+
 pub fn iface_exists(i: &str) -> bool {
     engine::luid(i).is_some()
 }
@@ -220,13 +222,58 @@ pub fn set_up(iface: &str, cfg: &Config) -> Result<()> {
     Ok(())
 }
 
-/// A default route that is only used by programs bound to this interface: every other one is better.
+/// A default route for programs bound to this interface. All others use a better one, but only if there is one: see `follow`.
 pub fn bound_default(iface: &str, v6: bool) -> Result<Vec<String>> {
-    add_route(luid(iface)?, any(v6), 0, any(v6), LAST).map(|()| vec![])
+    let l = luid(iface)?;
+    if default_gateway(v6).is_some() {
+        add_route(l, any(v6), 0, any(v6), LAST)?;
+    }
+    Ok(vec![])
+}
+
+/// Without a default route of the real network (often so for IPv6), the one of `bound_default` would take everybody's
+/// traffic into the tunnel. So it comes and goes with the real one.
+pub fn follow(iface: &str) {
+    let Ok(l) = luid(iface) else { return };
+    for v6 in [false, true] {
+        let ours = routes(v6).into_iter().find(|r| r.DestinationPrefix.PrefixLength == 0 && unsafe { r.InterfaceLuid.Value == l.Value });
+        match (default_gateway(v6).is_some(), ours) {
+            (false, Some(r)) => {
+                unsafe { DeleteIpForwardEntry2(&r) };
+            }
+            (true, None) if has_address(l, v6) => {
+                if let Err(e) = add_route(l, any(v6), 0, any(v6), LAST) {
+                    log(&format!("{iface}: {e}"));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// An address given to it by `set_up`: Windows itself adds a link-local one for IPv6.
+fn has_address(l: NET_LUID_LH, v6: bool) -> bool {
+    let mut t: *mut MIB_UNICASTIPADDRESS_TABLE = null_mut();
+    unsafe {
+        if GetUnicastIpAddressTable(if v6 { AF_INET6 } else { AF_INET }, &mut t) != 0 {
+            return false;
+        }
+        let found = std::slice::from_raw_parts((&raw const (*t).Table).cast::<MIB_UNICASTIPADDRESS_ROW>(), (*t).NumEntries as usize).iter()
+            .any(|r| r.InterfaceLuid.Value == l.Value && ip_of(&r.Address).is_some_and(|ip| !matches!(ip, IpAddr::V6(a) if a.is_unicast_link_local())));
+        FreeMibTable(t.cast());
+        found
+    }
 }
 
 pub fn add_net(iface: &str, net: &ipnet::IpNet) -> Result<Vec<String>> {
-    add_route(luid(iface)?, net.addr(), net.prefix_len(), any(net.addr().is_ipv6()), 0).map(|()| vec![])
+    let (l, v6) = (luid(iface)?, net.addr().is_ipv6());
+    // Windows would accept both and use one of them, while the other shows as connected
+    let others = engine::luids();
+    let same = |r: &MIB_IPFORWARD_ROW2| r.DestinationPrefix.PrefixLength == net.prefix_len() && ip_of(&r.DestinationPrefix.Prefix) == Some(net.addr());
+    if routes(v6).iter().any(|r| same(r) && unsafe { r.InterfaceLuid.Value != l.Value && others.contains(&r.InterfaceLuid.Value) }) {
+        bail!("another connected VPN already carries {net}");
+    }
+    add_route(l, net.addr(), net.prefix_len(), any(v6), 0).map(|()| vec![])
 }
 
 /// Nothing to do: routes go away with the interface.

@@ -44,6 +44,8 @@ cat > "$root/DEBIAN/prerm" <<'D'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -f /etc/systemd/system/tunnelry-helper.service ]; then
+  # otherwise the VPNs stay on, with nothing left to disconnect them
+  /usr/local/libexec/tunnelry-helper --down-all || true
   systemctl disable --now tunnelry-helper.service || true
   rm -f /etc/systemd/system/tunnelry-helper.service /usr/local/libexec/tunnelry-helper /var/run/tunnel-app.sock
   systemctl daemon-reload || true

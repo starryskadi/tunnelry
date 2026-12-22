@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# a new push replaces the run of the one before
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   mac:
     runs-on: macos-15
@@ -29,13 +34,17 @@ jobs:
       - run: scripts/linux-packages.sh
       - run: cargo test --workspace --locked
       - run: scripts/package-linux.sh
+        if: ${{ !cancelled() }}
       - name: The helper for real
+        if: ${{ !cancelled() }}
         run: sudo CI=true scripts/test-linux.sh target/release
       - name: Install and remove the helper
+        if: ${{ !cancelled() }}
         run: |
           cp target/release/tunnel-helper target/debug/
           sudo "$(ls -t target/debug/deps/tunnel_app-* | grep -v '\.' | head -1)" installs_and_removes --ignored --nocapture
       - name: Install the package and open the window
+        if: ${{ !cancelled() }}
         run: scripts/window-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -55,13 +64,17 @@ jobs:
           persist-credentials: false
       - run: cargo test --workspace --locked
       - name: The helper for real
+        if: ${{ !cancelled() }}
         run: |
           scripts/wireguard-dll.sh target/debug
           cargo test --locked -p tunnel-helper --test windows -- --ignored --nocapture
       - name: Install and remove the helper
+        if: ${{ !cancelled() }}
         run: cargo test --locked -p app installs_and_removes -- --ignored --nocapture
       - run: scripts/package-windows.sh
+        if: ${{ !cancelled() }}
       - name: Open the window
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: scripts/window-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

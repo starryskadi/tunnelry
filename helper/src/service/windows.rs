@@ -7,7 +7,7 @@
 use crate::{answer, begin, engine, log, sys, State};
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::windows::io::FromRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,12 +16,13 @@ use std::time::Duration;
 use sys::{last_error, wide};
 use tunnel_core::{APP_NAME, PROTOCOL, SOCKET};
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
-use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
-use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+use windows_sys::Win32::Security::{GetTokenInformation, RevertToSelf, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER};
+use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Pipes::*;
 use windows_sys::Win32::System::Services::*;
+use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 
 const NAME: &str = "TunnelryHelper";
@@ -44,37 +45,86 @@ fn listen(state: Arc<Mutex<State>>, sid: &str) -> Result<()> {
     }
     let sa = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 };
     let name = wide(SOCKET);
-    // the first one fails if another program already has a pipe of this name
-    let mut first = FILE_FLAG_FIRST_PIPE_INSTANCE;
-    loop {
+    let make = |first: u32| {
         let h = unsafe {
             CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                              PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, &sa)
         };
-        if h == INVALID_HANDLE_VALUE {
-            return Err(last_error("cannot create the pipe"));
+        // closed with the file
+        if h == INVALID_HANDLE_VALUE { Err(last_error("cannot create the pipe")) } else { Ok(unsafe { std::fs::File::from_raw_handle(h) }) }
+    };
+    // fails while another program has a pipe of this name. The VPNs must not end because of that, so it tries again
+    let mut said = false;
+    let mut here = loop {
+        match make(FILE_FLAG_FIRST_PIPE_INSTANCE) {
+            Ok(f) => break f,
+            Err(e) if !said => {
+                said = true;
+                log(&format!("{e:#}; trying again"));
+            }
+            Err(_) => std::thread::sleep(Duration::from_secs(1)),
         }
-        first = 0;
-        if unsafe { ConnectNamedPipe(h, null_mut()) } == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
-            log(&format!("{:#}", last_error("accept")));
-            unsafe { CloseHandle(h) };
-            std::thread::sleep(Duration::from_millis(200));
+    };
+    loop {
+        let ok = unsafe { ConnectNamedPipe(here.as_raw_handle(), null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+        // the next one is there before this one can end: the name is never free for somebody else to take
+        let next = loop {
+            match make(0) {
+                Ok(f) => break f,
+                Err(e) => log(&format!("{e:#}")),
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        };
+        let f = std::mem::replace(&mut here, next);
+        if !ok {
             continue;
         }
-        // ours from here on, closed with the file
-        let f = unsafe { std::fs::File::from_raw_handle(h) };
-        let state = state.clone();
+        let (state, sid) = (state.clone(), sid.to_string());
         std::thread::spawn(move || {
-            if let Err(e) = serve(&state, f) {
+            if let Err(e) = serve(&state, f, &sid) {
                 log(&format!("request failed: {e}"));
             }
         });
     }
 }
 
-fn serve(state: &Mutex<State>, f: std::fs::File) -> Result<()> {
+/// The user at the other end. The rights of the pipe keep others out already; this does not depend on them.
+fn asked_by(f: &std::fs::File) -> Result<String> {
+    unsafe {
+        if ImpersonateNamedPipeClient(f.as_raw_handle()) == 0 {
+            return Err(last_error("who asks"));
+        }
+        let mut token = null_mut();
+        let ok = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) != 0;
+        let e = last_error("who asks");
+        if RevertToSelf() == 0 {
+            // going on in the name of the user would be wrong in every way
+            std::process::abort();
+        }
+        if !ok {
+            return Err(e);
+        }
+        // aligned for the structure at its start
+        let (mut buf, mut len, mut text) = ([0u64; 32], 0, null_mut());
+        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), size_of_val(&buf) as u32, &mut len) != 0
+            && ConvertSidToStringSidW((*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut text) != 0;
+        CloseHandle(token);
+        if !ok {
+            return Err(last_error("who asks"));
+        }
+        let n = (0..).take_while(|i| *text.add(*i) != 0).count();
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+        LocalFree(text.cast());
+        Ok(s)
+    }
+}
+
+fn serve(state: &Mutex<State>, f: std::fs::File, allowed: &str) -> Result<()> {
     let mut line = String::new();
     BufReader::new((&f).take(1 << 20)).read_line(&mut line)?;
+    if asked_by(&f)? != allowed {
+        return Ok(());
+    }
     (&f).write_all(answer(state, &line)?.as_bytes())?;
     // wait until the app has read it: closing would throw it away
     f.sync_all()?;
@@ -199,6 +249,21 @@ fn stop_service(s: &Service) -> Result<()> {
     bail!("the old helper does not stop")
 }
 
+/// Names and servers of VPNs are nobody else's business: only the service and administrators may look.
+fn private_folder(d: &Path) -> Result<()> {
+    let mut sd = null_mut();
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)").as_ptr(), SDDL_REVISION_1, &mut sd, null_mut()) == 0 {
+            return Err(last_error("folder rights"));
+        }
+        let sa = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 };
+        let made = CreateDirectoryW(wide(d.to_str().context("strange folder")?).as_ptr(), &sa) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;
+        let e = last_error("cannot create the folder for the state");
+        LocalFree(sd);
+        if made { Ok(()) } else { Err(e) }
+    }
+}
+
 fn install(sid: &str) -> Result<()> {
     if !valid_sid(sid) {
         bail!("not a user: {sid}");
@@ -208,7 +273,8 @@ fn install(sid: &str) -> Result<()> {
     if let Some(s) = &old {
         stop_service(s)?;
     }
-    std::fs::create_dir_all(dir.join("state")).with_context(|| format!("cannot create {}", dir.display()))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    private_folder(&dir.join("state"))?;
     let exe = dir.join("tunnel-helper.exe");
     for (from, to) in [(me.clone(), exe.clone()), (me.with_file_name("wireguard.dll"), dir.join("wireguard.dll"))] {
         std::fs::copy(&from, &to).with_context(|| format!("cannot copy {}", from.display()))?;

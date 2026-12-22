@@ -5,7 +5,7 @@
 - [Send one browser or app through a VPN](#send-one-browser-or-app-through-a-vpn)
 - [Use your own browser, or the command line](#use-your-own-browser-or-the-command-line)
 - [Send everything through a VPN](#send-everything-through-a-vpn)
-- [Read the menu bar icon](#read-the-menu-bar-icon)
+- [Read the icon](#read-the-icon)
 - [Opening at login](#opening-at-login)
 - [When something does not work](#when-something-does-not-work)
 - [Remove Tunnelry](#remove-tunnelry)
@@ -21,7 +21,7 @@ choose **File → Export Tunnels to Zip**.
 
 ![The page for adding a VPN](images/add.png)
 
-The first time, Tunnelry asks to install its helper. Click the button and enter your Mac password.
+The first time, Tunnelry asks to install its helper. Click the button and enter your password, or allow it on Windows.
 
 Use a VPN in one app at a time. If the same VPN is also on in the WireGuard app, or on another device, the server sees one
 device in two places and the connection drops in and out.
@@ -70,13 +70,15 @@ mistake.
 ## Send everything through a VPN
 
 Click the VPN and choose **All traffic**. Only one VPN can do this at a time; others can stay on with **Only what I choose**.
-While it is on, your Mac uses the DNS servers from the VPN's settings, and gets its own back when you disconnect.
+While it is on, your computer uses the DNS servers from the VPN's settings, and gets its own back when you disconnect.
 
 If you see a note about IPv6, the VPN has no IPv6 address and IPv6 connections still go out directly.
 
 To see the address websites get, click **Show** next to **Address websites see**. This asks Cloudflare (`1.1.1.1`).
 
-## Read the menu bar icon
+## Read the icon
+
+It is in the menu bar on a Mac, and in the system tray on Windows and Linux.
 
 | Icon | Meaning |
 | --- | --- |
@@ -89,8 +91,8 @@ Click it to switch VPNs on and off without opening the window.
 
 ## Opening at login
 
-Tunnelry opens when you log in and reconnects the VPNs that were on. If the network is not there yet, it keeps trying for
-five minutes. To stop this, click the menu bar icon and untick **Open at Login**.
+Tunnelry opens when you log in (on Linux and Windows too) and reconnects the VPNs that were on. If the network is not there yet, it keeps trying for
+five minutes. To stop this, click the icon and untick **Open at Login**.
 
 ## When something does not work
 
@@ -103,15 +105,24 @@ try another one, such as your phone's.
 **An app does not use the VPN.** Quit it completely, then open it from Tunnelry. Some apps ignore proxy settings; add the
 addresses they use instead.
 
-**"The helper" is missing or out of date.** Click the button at the top of the window, or use **Tunnelry → Reinstall
-Background Helper…** in the menu bar.
+**"The helper" is missing or out of date.** Click the button at the top of the window, or use **Reinstall Background
+Helper…**: on a Mac in the menu **Tunnelry**, elsewhere in the menu of the icon.
 
-**No internet after a crash.** Open Tunnelry and connect and disconnect the VPN once. If it stays, look in **System Settings →
-Network → your network → Details → DNS** and remove servers you do not know.
+**No internet after a crash.** Open Tunnelry and connect and disconnect the VPN once. If it stays on a Mac, look in
+**System Settings → Network → your network → Details → DNS** and remove servers you do not know. On Windows and Linux,
+restart the computer.
 
-The helper writes what it does, without keys or passwords, to `/var/log/tunnelapp-helper.log`.
+The helper writes down what it does, without keys or passwords:
+
+| System | Where |
+| --- | --- |
+| Mac | `/var/log/tunnelapp-helper.log` |
+| Windows | `C:\Program Files\Tunnelry Helper\state\helper.log` (as administrator) |
+| Linux | `journalctl -u tunnelry-helper` |
 
 ## Remove Tunnelry
+
+On a Mac:
 
 1. Disconnect all VPNs.
 2. Click the menu bar icon and untick **Open at Login**.
@@ -119,3 +130,17 @@ The helper writes what it does, without keys or passwords, to `/var/log/tunnelap
 4. Quit Tunnelry and move it to the Trash.
 5. To delete your VPNs too, delete the folder `~/Library/Application Support/TunnelApp`. It holds their private keys.
 6. Delete `~/Library/LaunchAgents/com.starry.tunnelapp.login.plist` if it is there.
+
+On Windows:
+
+1. Disconnect all VPNs. Click the tray icon, untick **Open at Login**, then choose **Remove Background Helper…** and allow it.
+2. Quit Tunnelry and delete its folder.
+3. To delete your VPNs too, delete the folder `%LOCALAPPDATA%\Tunnelry`. It holds their private keys.
+
+On Linux:
+
+1. Disconnect all VPNs and quit Tunnelry.
+2. `sudo apt remove tunnelry` also removes the helper. Without the package, choose **Remove Background Helper…** in the menu of
+   the tray icon first, then delete the files.
+3. To delete your VPNs too, delete the folder `~/.config/tunnelry`. It holds their private keys.
+4. Delete `~/.config/autostart/tunnelry.desktop` if it is there.

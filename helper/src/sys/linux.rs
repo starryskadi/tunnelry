@@ -26,6 +26,11 @@ pub fn log_line(line: &str) {
     eprintln!("{line}");
 }
 
+/// DHCP clients and NetworkManager write /etc/resolv.conf anew.
+pub const DNS_IS_OVERWRITTEN: bool = true;
+
+pub fn follow(_: &str) {}
+
 pub fn iface_exists(i: &str) -> bool {
     Path::new("/sys/class/net").join(i).exists()
 }

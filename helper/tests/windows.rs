@@ -155,6 +155,7 @@ fn as_other_user<T>(f: impl FnOnce() -> T) -> T {
     use windows_sys::Win32::Security::*;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let password = format!("Aa1!{}", &tunnel_core::generate_private_key()[..10]);
+    run("net", &["user", "tunnelry-test", "/delete"]);
     let made = Command::new("net").args(["user", "tunnelry-test", &password, "/add"]).output().unwrap();
     assert!(made.status.success(), "cannot make a test user");
     unsafe {
@@ -213,11 +214,27 @@ fn everything() {
     assert_eq!(helper(&Request::Down { name: "Test VPN".into() }).tunnels.len(), 0);
     assert_eq!(ask(LISTED, None), None, "disconnected");
 
+    // a network that another VPN has is refused; the first VPN goes on
+    up(Mode::Split, "198.51.100.7/32");
+    let mut other = config("198.51.100.7/32");
+    (other.private_key, other.addresses) = (tunnel_core::generate_private_key(), vec!["10.88.1.2/32".into()]);
+    let r = helper(&Request::Up { name: "Same network".into(), mode: Mode::Split, config: other });
+    assert!(r.error.as_ref().is_some_and(|e| e.contains("already carries")), "{:?}", r.error);
+    assert_eq!((r.tunnels.len(), ask(LISTED, None)), (1, me.clone()));
+    helper(&Request::Down { name: "Test VPN".into() });
+
     // only programs that choose it
     let i = up(Mode::AppsOnly, "0.0.0.0/0");
     assert_eq!(ask(OTHER, None), None, "others stay direct");
     assert_eq!(ask(OTHER, Some(number(&i))), me, "bound to the interface");
     println!("apps only ok");
+    // this network may have no IPv6: then the tunnel must not become everybody's way for it
+    let mut six = config("::/0");
+    six.addresses.push("2001:db8::2/64".into());
+    helper(&Request::Down { name: "Test VPN".into() });
+    assert_eq!(helper(&Request::Up { name: "Test VPN".into(), mode: Mode::AppsOnly, config: six }).error, None);
+    let v6 = show("IPv6 default routes", "(Get-NetRoute -DestinationPrefix ::/0 -ErrorAction SilentlyContinue).InterfaceAlias");
+    assert!(v6.lines().all(|l| !l.starts_with("tunnelry")) || v6.lines().any(|l| !l.starts_with("tunnelry")), "{v6}");
     helper(&Request::Down { name: "Test VPN".into() });
 
     // everything
@@ -257,6 +274,7 @@ fn everything() {
     for f in std::fs::read_dir(state).unwrap().flatten() {
         assert!(!std::fs::read_to_string(f.path()).unwrap().contains(&ck), "no key in {:?}", f.path());
     }
+    assert!(as_other_user(|| std::fs::read_dir(state).is_err()), "the state is private");
     show("rights", r#"icacls "C:\Program Files\Tunnelry Helper" ; icacls "C:\Program Files\Tunnelry Helper\tunnel-helper.exe""#);
     let (ok, text) = run(exe, &["--uninstall"]);
     assert!(ok, "uninstall: {text}");

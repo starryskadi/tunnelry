@@ -112,6 +112,22 @@ fn pin_servers(u: &mut Up) -> Result<()> {
     Ok(())
 }
 
+/// Where a change of network overwrites the DNS servers (/etc/resolv.conf), the new ones become the ones to put back.
+fn keep_dns(u: &mut Up) -> bool {
+    let mut changed = false;
+    if sys::DNS_IS_OVERWRITTEN {
+        for (svc, prev) in &mut u.dns_saved {
+            if let Ok(now) = sys::dns_servers(svc) {
+                if now != u.dns_set {
+                    *prev = now;
+                    changed = sys::set_dns(svc, &u.dns_set);
+                }
+            }
+        }
+    }
+    changed
+}
+
 /// Puts one service back. False = did not work, try again later.
 fn restore_dns(r: &Restore, get: impl Fn(&str) -> Result<Vec<String>>, set: impl Fn(&str, &[String]) -> bool) -> bool {
     match get(&r.service) {
@@ -175,6 +191,8 @@ impl State {
                 log(&format!("{}: {e}", u.name));
             }
             changed |= before != u.pins;
+            sys::follow(&u.interface);
+            changed |= keep_dns(u);
         }
         if changed {
             self.save();
@@ -370,12 +388,25 @@ fn teardown(u: &Up, ours: bool) -> Vec<Restore> {
     left
 }
 
+/// Replaces the names of servers by their addresses, for at most 20 seconds in all.
+fn look_up(config: &mut Config) -> Result<()> {
+    config.validate()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let c = config.clone();
+    std::thread::spawn(move || tx.send(resolve_endpoints(&c)));
+    *config = rx.recv_timeout(Duration::from_secs(20)).map_err(|_| anyhow!("finding the server takes too long"))??.0;
+    Ok(())
+}
+
 /// One request, one answer (a line of JSON each).
 fn answer(state: &Mutex<State>, line: &str) -> Result<String> {
-    let req: Request = serde_json::from_str(line)?;
+    let mut req: Request = serde_json::from_str(line)?;
+    // looked up before the state is locked: a slow name server must not block Disconnect
+    let found = if let Request::Up { config, .. } = &mut req { look_up(config) } else { Ok(()) };
     let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
     let error = match req {
         Request::Status => None,
+        Request::Up { .. } if found.is_err() => found.err().map(|e| e.to_string()),
         Request::Up { name, mode, config } => st.up(name, mode, config).err().map(|e| e.to_string()),
         Request::Down { name } => st.down(&name).err().map(|e| e.to_string()),
     };

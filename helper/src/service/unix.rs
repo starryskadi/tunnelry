@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Mutex;
 use std::time::Duration;
 use sys::{RUN_DIR, STATE_DIR};
-use tunnel_core::{PROTOCOL, SOCKET};
+use tunnel_core::{Request, Response, PROTOCOL, SOCKET};
 
 fn serve(state: &Mutex<State>, s: UnixStream, allowed: u32) -> Result<()> {
     let uid = sys::peer_uid(&s).ok_or_else(|| anyhow!("no peer uid"))?;
@@ -22,9 +22,29 @@ fn serve(state: &Mutex<State>, s: UnixStream, allowed: u32) -> Result<()> {
     Ok(w.write_all(answer(state, &line)?.as_bytes())?)
 }
 
+fn ask(r: &Request) -> Result<Response> {
+    let mut s = UnixStream::connect(SOCKET)?;
+    s.set_read_timeout(Some(Duration::from_secs(20)))?;
+    s.write_all((serde_json::to_string(r)? + "\n").as_bytes())?;
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line)?;
+    Ok(serde_json::from_str(&line)?)
+}
+
+/// Before a package is removed: without the helper nothing could disconnect them any more.
+fn down_all() -> Result<()> {
+    for t in ask(&Request::Status)?.tunnels {
+        ask(&Request::Down { name: t.name })?;
+    }
+    Ok(())
+}
+
 pub fn main(args: Vec<String>) -> Result<()> {
     if args.get(1).is_some_and(|a| a == engine::FLAG) {
         return engine::run(args.get(2).map_or("utun", |s| s.as_str()));
+    }
+    if args.get(1).is_some_and(|a| a == "--down-all") {
+        return down_all();
     }
     let allowed: u32 = args.iter().position(|a| a == "--uid").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
         .ok_or_else(|| anyhow!("usage: tunnel-helper --uid <user id>"))?;
@@ -40,9 +60,12 @@ pub fn main(args: Vec<String>) -> Result<()> {
     for conn in listener.incoming() {
         match conn {
             Ok(s) => {
-                if let Err(e) = serve(&state, s, allowed) {
-                    log(&format!("request failed: {e}"));
-                }
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = serve(&state, s, allowed) {
+                        log(&format!("request failed: {e}"));
+                    }
+                });
             }
             Err(e) => log(&format!("accept: {e}")),
         }
