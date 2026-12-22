@@ -1,0 +1,37 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "tunnel-app"
+path = "src/main.rs"
+
+[features]
+# `cargo run -p app --features walkthrough -- <folder>`: pictures of every screen, drawn off screen with fake data
+walkthrough = ["gpui/test-support", "gpui_platform/test-support", "gpui-component/test-support", "dep:image"]
+
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
+gpui-component = { version = "1.1.0", features = ["test-support"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate"] }
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+tunnel-core = { path = "../core" }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+futures = "0.3"
+gpui = "0.3.0"
+gpui-component = "1.1.0"
+gpui-kit-assets = "1.1.0"
+# without font-kit no text is drawn at all
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+ipnet = "2"
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSGeometry", "NSString"] }
+socket2 = { version = "0.6", features = ["all"] }
+tray-icon = { version = "=0.27.0", default-features = false }

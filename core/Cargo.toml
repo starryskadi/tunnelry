@@ -1,0 +1,15 @@
+[package]
+name = "tunnel-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+base64 = "0.22"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+ipnet = "2"
+zip = { version = "=9.10.0", default-features = false, features = ["deflate"] }

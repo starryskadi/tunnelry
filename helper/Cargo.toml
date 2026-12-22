@@ -1,0 +1,15 @@
+[package]
+name = "tunnel-helper"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+tunnel-core = { path = "../core" }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+libc = "0.2"
+serde = { workspace = true, features = ["derive"] }
+ipnet = "2"
+base64 = "0.22"
+boringtun = { version = "=0.7.1", features = ["device"] }
