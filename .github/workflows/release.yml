@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-15
+    # GitHub often has no Apple Silicon machine free; an Intel one builds the same app
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +32,7 @@ jobs:
           python3 scripts/licenses.py > THIRD-PARTY-LICENSES.txt
           scripts/bundle.sh release
           codesign --verify --deep --strict dist/Tunnelry.app
+          for b in tunnel-app tunnel-helper; do [ "$(lipo -archs "dist/Tunnelry.app/Contents/MacOS/$b")" = arm64 ]; done
           ditto -c -k --keepParent dist/Tunnelry.app "dist/Tunnelry-$VERSION-apple-silicon.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -7,7 +7,7 @@ set -u
 bin=$(cd "$1" && pwd); failed=0
 is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "WRONG $1: '$2', not '$3'"; failed=1; fi; }
 real=$(ip route show default | head -1)
-clean() { ip route replace $real; ip addr del 192.0.2.10/24 dev c0; systemctl stop tunnelry-test; pkill -f 'tunnel-helper --engine'; ip netns del srv; } 2>/dev/null
+clean() { ip link del c0; systemctl stop tunnelry-test; pkill -f 'tunnel-helper --engine'; ip netns del srv; } 2>/dev/null
 trap clean EXIT
 
 # the server: 192.0.2.1 outside the tunnel; 198.51.100.7, 10.9.0.1 (web) and 10.9.0.53 (DNS) are behind it
@@ -75,7 +75,8 @@ is "engine crashed: cleaned up" "$(ask status) $(ip rule | grep -c tunnelry) $(r
 is "direct again" "$(get 198.51.100.7)" 192.0.2.9
 i=$(ask up split 10.9.0.1/32); /usr/local/libexec/tunnelry-test --down-all
 is "everything off before removal" "$(ask status) $(ip rule | grep -c tunnelry)" "none 0"
-ip route replace $real
+# the real default route is still there, with a higher metric
+ip route del default dev c0; is "the real network is back" "$(ip route show default | head -1)" "$real"
 is "no key in log or state" "$({ journalctl -u tunnelry-test; cat /var/lib/tunnelry/*; } | grep -cF "$CK")" 0
 [ $failed = 0 ] || journalctl -u tunnelry-test --no-pager | tail -30
 exit $failed

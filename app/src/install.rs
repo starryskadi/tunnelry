@@ -12,9 +12,12 @@ pub use sys::{install, uninstall};
 /// The helper is shipped next to the app's own program.
 fn bundled() -> Result<PathBuf> {
     let me = std::env::current_exe()?;
-    // a test program is one folder further down
-    let me = if cfg!(test) { me.parent().map(PathBuf::from).unwrap_or(me) } else { me };
-    let p = me.with_file_name(format!("tunnel-helper{}", std::env::consts::EXE_SUFFIX));
+    let name = format!("tunnel-helper{}", std::env::consts::EXE_SUFFIX);
+    let mut p = me.with_file_name(&name);
+    if cfg!(test) {
+        // a test program is some folders further down
+        p = me.ancestors().skip(1).map(|d| d.join(&name)).find(|f| f.is_file()).unwrap_or(p);
+    }
     if !p.is_file() {
         bail!("tunnel-helper is missing next to the app ({})", p.display());
     }

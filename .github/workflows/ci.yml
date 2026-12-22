@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-15
+    # Apple Silicon machines are often not free
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,12 +38,15 @@ jobs:
         if: ${{ !cancelled() }}
       - name: The helper for real
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: sudo CI=true scripts/test-linux.sh target/release
       - name: Install and remove the helper
         if: ${{ !cancelled() }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
           cp target/release/tunnel-helper target/debug/
-          sudo "$(ls -t target/debug/deps/tunnel_app-* | grep -v '\.' | head -1)" installs_and_removes --ignored --nocapture
+          cargo test --locked -p app installs_and_removes -- --ignored --nocapture
       - name: Install the package and open the window
         if: ${{ !cancelled() }}
         run: scripts/window-linux.sh
@@ -65,6 +69,7 @@ jobs:
       - run: cargo test --workspace --locked
       - name: The helper for real
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: |
           scripts/wireguard-dll.sh target/debug
           cargo test --locked -p tunnel-helper --test windows -- --ignored --nocapture
