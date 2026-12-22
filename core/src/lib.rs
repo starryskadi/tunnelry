@@ -3,6 +3,9 @@
 
 pub mod store;
 
+#[cfg(all(target_arch = "x86_64", not(curve25519_dalek_backend = "serial")))]
+compile_error!("RUSTSEC-2026-0620: see .cargo/config.toml (the variable RUSTFLAGS replaces what is set there)");
+
 use anyhow::{anyhow, bail, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
@@ -10,9 +13,17 @@ use serde::{Deserialize, Serialize};
 /// The name people see. The identifiers and folders below keep the working title "tunnel app", so that an installed
 /// helper and saved tunnels stay valid when the name changes.
 pub const APP_NAME: &str = "Tunnelry";
+#[cfg(unix)]
 pub const SOCKET: &str = "/var/run/tunnel-app.sock";
+#[cfg(windows)]
+pub const SOCKET: &str = r"\\.\pipe\tunnelry-helper";
+/// How texts call the user's computer.
+pub const COMPUTER: &str = if cfg!(target_os = "macos") { "Mac" } else { "computer" };
 pub const HELPER_LABEL: &str = "com.starry.tunnelapp.helper";
+#[cfg(target_os = "macos")]
 pub const HELPER_PATH: &str = "/Library/PrivilegedHelperTools/com.starry.tunnelapp.helper";
+#[cfg(target_os = "linux")]
+pub const HELPER_PATH: &str = "/usr/local/libexec/tunnelry-helper";
 pub const PROTOCOL: u32 = 2;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -305,6 +316,12 @@ pub fn public_key(private_b64: &str) -> Option<String> {
     Some(B64.encode(x25519_dalek::PublicKey::from(&secret).as_bytes()))
 }
 
+/// For ids that others must not guess.
+pub fn random_u32() -> u32 {
+    use rand_core::RngCore;
+    rand_core::OsRng.next_u32()
+}
+
 pub fn generate_private_key() -> String {
     let secret = x25519_dalek::StaticSecret::random_from_rng(rand_core::OsRng);
     B64.encode(secret.to_bytes())
@@ -315,6 +332,11 @@ pub fn check_name(n: &str) -> Result<()> {
     // ".." would name the folder above
     if n.is_empty() || n.len() > 40 || n.starts_with('.') || !n.chars().all(|c| c.is_ascii_alphanumeric() || " -_.()".contains(c)) {
         bail!("Name: 1-40 letters, digits, space, - _ . ( ), not starting with a dot");
+    }
+    // Windows would silently save it under another name, or not at all
+    let device = |s: &str| ["con", "prn", "aux", "nul"].contains(&s) || (s.len() == 4 && (s.starts_with("com") || s.starts_with("lpt")) && s.ends_with(|c: char| c.is_ascii_digit()));
+    if cfg!(windows) && (n.ends_with(['.', ' ']) || device(n.to_lowercase().split('.').next().unwrap_or_default().trim())) {
+        bail!("Windows does not allow this name");
     }
     Ok(())
 }

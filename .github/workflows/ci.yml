@@ -2,14 +2,14 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, linux-windows]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  mac:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -18,3 +18,54 @@ jobs:
           persist-credentials: false
       # the Rust version comes from rust-toolchain.toml
       - run: cargo test --workspace --locked
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/linux-packages.sh
+      - run: cargo test --workspace --locked
+      - run: scripts/package-linux.sh
+      - name: The helper for real
+        run: sudo CI=true scripts/test-linux.sh target/release
+      - name: Install and remove the helper
+        run: |
+          cp target/release/tunnel-helper target/debug/
+          sudo "$(ls -t target/debug/deps/tunnel_app-* | grep -v '\.' | head -1)" installs_and_removes --ignored --nocapture
+      - name: Install the package and open the window
+        run: scripts/window-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux
+          path: dist/*.*
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --workspace --locked
+      - name: The helper for real
+        run: |
+          scripts/wireguard-dll.sh target/debug
+          cargo test --locked -p tunnel-helper --test windows -- --ignored --nocapture
+      - name: Install and remove the helper
+        run: cargo test --locked -p app installs_and_removes -- --ignored --nocapture
+      - run: scripts/package-windows.sh
+      - name: Open the window
+        shell: pwsh
+        run: scripts/window-windows.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows
+          path: dist/*.*

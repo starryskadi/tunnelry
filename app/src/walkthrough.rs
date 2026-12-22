@@ -150,7 +150,7 @@ mod tests {
         #[track_caller]
         fn fill(&mut self, field: &str, text: &str) {
             self.click(&format!("field-{field}"));
-            self.cx.simulate_keystrokes("cmd-a backspace");
+            self.cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-a backspace" } else { "ctrl-a backspace" });
             self.cx.simulate_input(text);
             self.cx.run_until_parked();
         }

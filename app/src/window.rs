@@ -261,7 +261,7 @@ impl MainView {
     fn helper_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let m = self.model.read(cx);
         let (text, button) = match m.helper {
-            Helper::Missing => ("One step left: install the helper that lets Tunnelry connect. macOS asks for your password once.", "Install helper"),
+            Helper::Missing => ("One step left: install the helper that lets Tunnelry connect. You are asked for your password once.", "Install helper"),
             Helper::Outdated => ("The helper is from another version of Tunnelry.", "Update helper"),
             _ => return None,
         };

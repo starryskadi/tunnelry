@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -43,21 +44,47 @@ pub struct Extra {
     pub on: bool,
 }
 
+#[cfg(unix)]
+fn home() -> Result<PathBuf> {
+    Ok(PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow!("HOME is not set"))?))
+}
+
+/// A folder that only this user can look into: everything in the user's AppData folder is.
+#[cfg(windows)]
+pub fn private_dir(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))
+}
+
+/// A folder that only this user can look into.
+#[cfg(unix)]
+pub fn private_dir(dir: &Path) -> Result<()> {
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    Ok(fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?)
+}
+
 pub struct Store {
     dir: PathBuf,
 }
 
 impl Store {
+    #[cfg(target_os = "macos")]
     pub fn default_dir() -> Result<PathBuf> {
-        let home = std::env::var_os("HOME").ok_or_else(|| anyhow!("HOME is not set"))?;
-        Ok(PathBuf::from(home).join("Library/Application Support/TunnelApp"))
+        Ok(home()?.join("Library/Application Support/TunnelApp"))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn default_dir() -> Result<PathBuf> {
+        Ok(std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|d| d.is_absolute()).map_or_else(|| home().map(|h| h.join(".config")), Ok)?.join("tunnelry"))
+    }
+
+    #[cfg(windows)]
+    pub fn default_dir() -> Result<PathBuf> {
+        Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow!("LOCALAPPDATA is not set"))?).join("Tunnelry"))
     }
 
     pub fn open(dir: impl Into<PathBuf>) -> Result<Store> {
         let dir = dir.into();
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)
-            .with_context(|| format!("cannot create {}", dir.display()))?;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        private_dir(&dir)?;
         Ok(Store { dir })
     }
 
@@ -104,7 +131,11 @@ impl Store {
         let tmp = self.dir.join(format!(".tmp-{}", std::process::id()));
         let _ = fs::remove_file(&tmp);
         let r = (|| -> Result<()> {
-            let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+            let mut o = fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            o.mode(0o600);
+            let mut f = o.open(&tmp)?;
             f.write_all(data)?;
             f.sync_all()?;
             Ok(fs::rename(&tmp, path)?)
@@ -315,7 +346,9 @@ mod tests {
         let s = t.store();
         let mut a = tunnel("Office");
         s.save(None, &a).unwrap();
+        #[cfg(unix)]
         assert_eq!(fs::metadata(s.conf("Office")).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&s.dir).unwrap().permissions().mode() & 0o777, 0o700);
         assert!(s.save(None, &tunnel("office")).is_err(), "same name, other case");
         // change of case only must not delete the file

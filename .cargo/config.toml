@@ -1,0 +1,4 @@
+# RUSTSEC-2026-0620: curve25519-dalek 4 computes wrong results with AVX-512, and the fixed version 5 does not fit the
+# WireGuard engine yet. "serial" leaves all of its processor-specific code out. core/src/lib.rs checks that this is set.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["--cfg", "curve25519_dalek_backend=\"serial\""]

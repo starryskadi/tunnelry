@@ -15,6 +15,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 const OPEN: &str = "app:open";
 const LOGIN: &str = "app:login";
 const QUIT: &str = "app:quit";
+const REINSTALL: &str = "app:reinstall";
+const REMOVE: &str = "app:remove";
 const TUNNEL: &str = "tunnel:";
 
 /// What the menu shows; it is rebuilt only when this changes.
@@ -52,6 +54,11 @@ fn menu(v: &View) -> tray_icon::menu::Result<Menu> {
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&MenuItem::with_id(OPEN, format!("Open {APP_NAME}"), true, None))?;
     menu.append(&CheckMenuItem::with_id(LOGIN, "Open at Login", true, crate::login::is_on(), None))?;
+    // on the Mac these are in the menu of the app
+    if cfg!(not(target_os = "macos")) {
+        menu.append(&MenuItem::with_id(REINSTALL, "Reinstall Background Helper…", true, None))?;
+        menu.append(&MenuItem::with_id(REMOVE, "Remove Background Helper…", true, None))?;
+    }
     menu.append(&MenuItem::with_id(QUIT, "Quit (tunnels stay connected, app proxies stop)", true, None))?;
     Ok(menu)
 }
@@ -129,7 +136,8 @@ fn pixels(f: Frame) -> Vec<u8> {
                 }).fold(0.0, f32::max),
                 Inside::Alert => cover((fx - 18.0).abs().max((fy - 18.0).abs() - 4.5) - 1.6).max(cover((fx - 18.0).hypot(fy - 28.0) - 2.0)),
             };
-            px.extend([0, 0, 0, (wall.max(inner) * 255.0) as u8]);
+            let [r, g, b] = COLOR;
+            px.extend([r, g, b, (wall.max(inner) * 255.0) as u8]);
         }
     }
     px
@@ -137,13 +145,27 @@ fn pixels(f: Frame) -> Vec<u8> {
 
 const N: i32 = 36;
 
+/// macOS gives the icon its color; elsewhere a blue that shows on light and dark bars.
+const COLOR: [u8; 3] = if cfg!(target_os = "macos") { [0, 0, 0] } else { [82, 156, 232] };
+
 fn icon(f: Frame) -> Option<Icon> {
     Icon::from_rgba(pixels(f), N as u32, N as u32).ok()
 }
 
 fn build(v: &View) -> Option<TrayIcon> {
     let b = TrayIconBuilder::new().with_tooltip(format!("{APP_NAME}: {}", v.text)).with_menu(Box::new(menu(v).ok()?));
-    b.with_icon_templated(icon(Frame::rest(v.link))?).build().ok()
+    let i = icon(Frame::rest(v.link))?;
+    #[cfg(target_os = "macos")]
+    let b = b.with_icon_templated(i);
+    #[cfg(not(target_os = "macos"))]
+    let b = b.with_icon(i);
+    match b.build() {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("tray icon: {e}");
+            None
+        }
+    }
 }
 
 /// Moves the icon towards the newest state. Runs only while something moves; at rest it costs nothing.
@@ -157,7 +179,10 @@ struct Player {
 impl Player {
     fn show(&self, f: Frame) {
         self.frame.set(f);
+        #[cfg(target_os = "macos")]
         let _ = self.tray.set_icon_templated(icon(f));
+        #[cfg(not(target_os = "macos"))]
+        let _ = self.tray.set_icon(icon(f));
     }
 
     fn play(self: &Rc<Self>, l: Link, cx: &mut App) {
@@ -187,6 +212,8 @@ pub fn start(model: Entity<Model>, open: impl Fn(&mut App) + 'static, cx: &mut A
     let first = view(model.read(cx));
     let Some(tray) = build(&first) else {
         eprintln!("no menu bar icon");
+        // nothing would bring back a closed window
+        cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
         return;
     };
     let player = Rc::new(Player { tray, goal: Cell::new(first.link), frame: Cell::new(Frame::rest(first.link)), playing: Cell::new(false) });
@@ -213,6 +240,8 @@ pub fn start(model: Entity<Model>, open: impl Fn(&mut App) + 'static, cx: &mut A
             cx.update(|cx| match id.as_str() {
                 OPEN => open(cx),
                 QUIT => cx.quit(),
+                REINSTALL => model.update(cx, |m, cx| m.install_helper(cx)),
+                REMOVE => model.update(cx, |m, cx| m.remove_helper(cx)),
                 LOGIN => {
                     if let Err(e) = crate::login::set(!crate::login::is_on()) {
                         model.update(cx, |_, cx| cx.emit(crate::model::Notice::Error(format!("{e:#}"))));

@@ -1,3 +1,6 @@
+// no console window beside the app
+#![cfg_attr(all(windows, not(test), not(debug_assertions)), windows_subsystem = "windows")]
+
 mod apps;
 mod client;
 mod form;
@@ -7,7 +10,11 @@ mod look;
 mod model;
 mod pages;
 mod proxy;
+#[cfg(not(target_os = "macos"))]
+mod single;
 mod tray;
+#[cfg(windows)]
+mod win;
 mod window;
 #[cfg(any(test, feature = "walkthrough"))]
 mod walkthrough;
@@ -53,6 +60,15 @@ fn start() {
     proxy::more_files();
     // TUNNEL_APP_DIR: another folder for the saved tunnels (development and tests)
     let dir = std::env::var_os("TUNNEL_APP_DIR").map(PathBuf::from).map_or_else(Store::default_dir, Ok);
+    #[cfg(not(target_os = "macos"))]
+    let (dir, again) = match dir.and_then(|d| Ok((single::first(&d)?, d))) {
+        Ok((Some(again), d)) => (Ok(d), again),
+        Ok((None, _)) => return, // the one that runs already shows its window
+        Err(e) => {
+            eprintln!("{e:#}");
+            std::process::exit(1);
+        }
+    };
     let store = match dir.and_then(Store::open) {
         Ok(s) => s,
         Err(e) => {
@@ -85,7 +101,8 @@ fn start() {
         cx.on_action(move |_: &ReinstallHelper, cx| m.update(cx, |m, cx| m.install_helper(cx)));
         let m = model.clone();
         cx.on_action(move |_: &RemoveHelper, cx| m.update(cx, |m, cx| m.remove_helper(cx)));
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-w", CloseWindow, None)]);
+        let (quit, close) = if cfg!(target_os = "macos") { ("cmd-q", "cmd-w") } else { ("ctrl-q", "ctrl-w") };
+        cx.bind_keys([KeyBinding::new(quit, Quit, None), KeyBinding::new(close, CloseWindow, None)]);
         cx.set_menus([Menu::new(APP_NAME).items([
             MenuItem::action("Reinstall Background Helper…", ReinstallHelper),
             MenuItem::action("Remove Background Helper…", RemoveHelper),
@@ -94,8 +111,19 @@ fn start() {
             MenuItem::action(format!("Quit {APP_NAME}"), Quit),
         ])]);
 
+        // closing the window leaves the icon and the proxies
+        cx.set_quit_mode(gpui::QuitMode::Explicit);
         login::refresh();
         let m = model.clone();
+        #[cfg(not(target_os = "macos"))]
+        {
+            let (m, mut again) = (model.clone(), again);
+            cx.spawn(async move |cx| {
+                while futures::StreamExt::next(&mut again).await.is_some() {
+                    cx.update(|cx| show(&m, cx));
+                }
+            }).detach();
+        }
         tray::start(model.clone(), move |cx| show(&m, cx), cx);
         show(&model, cx);
     });

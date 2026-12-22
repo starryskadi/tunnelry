@@ -8,8 +8,23 @@ license = "MIT"
 tunnel-core = { path = "../core" }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
-libc = "0.2"
 serde = { workspace = true, features = ["derive"] }
 ipnet = "2"
 base64 = "0.22"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 boringtun = { version = "=0.7.1", features = ["device"] }
+
+# the engine there is WireGuard's own driver
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO",
+    "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_Rpc", "Win32_System_Services", "Win32_UI_Shell",
+] }
+
+# the server of tests/windows.rs
+[target.'cfg(windows)'.dev-dependencies]
+boringtun = "=0.7.1"
+windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinSock", "Win32_Security"] }

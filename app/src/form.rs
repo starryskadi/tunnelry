@@ -5,7 +5,7 @@ use gpui::{prelude::*, *};
 use gpui_component::{
     button::{Button, ButtonVariants as _}, clipboard::Clipboard, input::{Input, InputState}, ActiveTheme as _, Sizable as _,
 };
-use tunnel_core::{generate_private_key, public_key, split_list, Config, Peer};
+use tunnel_core::{generate_private_key, public_key, split_list, Config, Peer, COMPUTER};
 
 type Field = Entity<InputState>;
 
@@ -134,7 +134,7 @@ impl Render for Form {
                     .child(row("Keepalive", Input::new(&p.keepalive), Some("Seconds. 25 keeps the VPN open behind most routers."), cx))));
         }
         div().flex().flex_col().gap_5()
-            .child(card(cx).border_t_0().pt_0().child(title("This Mac"))
+            .child(card(cx).border_t_0().pt_0().child(title(format!("This {COMPUTER}")))
                 .child(row("Name", Input::new(&self.name), None, cx))
                 .child(row("Private key", div().flex().gap_2()
                     .child(div().flex_1().min_w_0().child(Input::new(&self.private_key).mask_toggle()))

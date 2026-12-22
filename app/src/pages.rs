@@ -10,7 +10,7 @@ use gpui_component::{
 };
 use std::sync::Arc;
 use tunnel_core::store::Tunnel;
-use tunnel_core::Mode;
+use tunnel_core::{Mode, COMPUTER};
 
 fn picture(i: Option<Arc<Image>>, size: Pixels) -> Div {
     div().size(size).flex_none().children(i.map(|i| img(i).size_full()))
@@ -112,8 +112,8 @@ impl MainView {
         let mut row = div().flex().flex_col().gap_1().mx(px(-9.));
         let full = t.mode == Mode::Full;
         for (i, all, sign, text, help) in [
-            (0, true, "globe", Mode::Full.title(), "The whole Mac uses this VPN."),
-            (1, false, "list-checks", Mode::Split.title(), "Only the addresses and apps you add. The rest stays direct."),
+            (0, true, "globe", Mode::Full.title(), &format!("The whole {COMPUTER} uses this VPN.")),
+            (1, false, "list-checks", Mode::Split.title(), &"Only the addresses and apps you add. The rest stays direct.".to_string()),
         ] {
             let n = name.clone();
             row = row.child(choice(format!("mode-{i}"), sign, text, help, all == full, cx)
@@ -199,7 +199,7 @@ impl MainView {
             let text = match found.map(|x| x.kind) {
                 Some(Kind::Browser) => "Opens a separate window with its own logins",
                 Some(Kind::Electron) => "Quit it first if it is open. Some parts may not use the VPN.",
-                None => "Not found on this Mac",
+                None => "Not found on this computer",
             };
             let (n, p, n2, p2) = (name.to_string(), a.clone(), name.to_string(), a.clone());
             c = c.child(div().w_full().child(div().flex().items_center().gap_3().child(picture(found.and_then(|x| x.icon.clone()), px(28.)))

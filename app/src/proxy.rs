@@ -24,6 +24,12 @@ const MAX_HEAD: usize = 64 * 1024;
 /// An app started from the Dock may open only 256 files at once: a busy web page would use them up, and then even the
 /// helper could not be reached to disconnect.
 pub fn more_files() {
+    #[cfg(unix)]
+    raise_limit();
+}
+
+#[cfg(unix)]
+fn raise_limit() {
     let mut l = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     unsafe {
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 && l.rlim_cur < 10240 {
@@ -44,6 +50,42 @@ pub struct Route {
     dns: Vec<SocketAddr>,
 }
 
+/// The socket uses this interface or fails; it never goes out another way.
+#[cfg(target_os = "macos")]
+fn bind(s: &Socket, i: NonZeroU32, v4: bool) -> std::io::Result<()> {
+    if v4 { s.bind_device_by_index_v4(Some(i)) } else { s.bind_device_by_index_v6(Some(i)) }
+}
+
+#[cfg(windows)]
+fn bind(s: &Socket, i: NonZeroU32, v4: bool) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, IP_UNICAST_IF};
+    // for IPv4 the number is in network order
+    let (level, option, value) = if v4 { (IPPROTO_IP, IP_UNICAST_IF, i.get().to_be()) } else { (IPPROTO_IPV6, IPV6_UNICAST_IF, i.get()) };
+    match unsafe { setsockopt(s.as_raw_socket() as usize, level, option, (&raw const value).cast(), 4) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn bind(s: &Socket, i: NonZeroU32, _v4: bool) -> std::io::Result<()> {
+    let mut name = [0u8; libc::IF_NAMESIZE];
+    if unsafe { libc::if_indextoname(i.get(), name.as_mut_ptr().cast()) }.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    s.bind_device(name.split(|b| *b == 0).next())
+}
+
+#[cfg(unix)]
+fn index_of(iface: &str) -> Option<NonZeroU32> {
+    let name = std::ffi::CString::new(iface).ok()?;
+    NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) })
+}
+
+#[cfg(windows)]
+use crate::win::index as index_of;
+
 impl Route {
     /// From what the engine really got: with a list of its own, a tunnel carries that and not what its file says.
     pub fn of(iface: &str, t: &Tunnel) -> Result<Route> {
@@ -51,8 +93,7 @@ impl Route {
     }
 
     fn new(iface: &str, c: &Config) -> Result<Route> {
-        let name = std::ffi::CString::new(iface)?;
-        let index = NonZeroU32::new(unsafe { libc::if_nametoindex(name.as_ptr()) })
+        let index = index_of(iface)
             .ok_or_else(|| anyhow!("no interface {iface}"))?;
         let mut r = Route { index: Some(index), nets: c.allowed_nets(), v4: c.has_ipv4(), v6: c.has_ipv6(), dns: vec![] };
         let servers = c.dns_servers().into_iter().filter_map(|d| d.parse().ok()).filter(|d| r.carries(d));
@@ -72,7 +113,7 @@ impl Route {
     fn socket(&self, to: &SocketAddr, kind: Type) -> Result<Socket> {
         let s = Socket::new(Domain::for_address(*to), kind, None::<Protocol>)?;
         if let Some(i) = self.index {
-            if to.is_ipv4() { s.bind_device_by_index_v4(Some(i))? } else { s.bind_device_by_index_v6(Some(i))? }
+            bind(&s, i, to.is_ipv4())?;
         }
         Ok(s)
     }
@@ -101,7 +142,7 @@ impl Route {
         }
         // the Mac's own addresses (only those can be bound): a web site must not reach its services this way
         if self.index.is_some() && UdpSocket::bind((ip, 0)).is_ok() {
-            bail!("{ip} is this Mac");
+            bail!("{ip} is this computer");
         }
         let s = self.socket(&to, Type::STREAM)?;
         s.connect_timeout(&to.into(), CONNECT)?;
@@ -178,7 +219,7 @@ fn parse_answer(q: &[u8], b: &[u8]) -> Option<Answer> {
 }
 
 fn ask(r: &Route, server: SocketAddr, host: &str, v6: bool) -> Result<Answer> {
-    let q = query(unsafe { libc::arc4random() } as u16, host, v6)?;
+    let q = query(tunnel_core::random_u32() as u16, host, v6)?;
     let s: UdpSocket = r.socket(&server, Type::DGRAM)?.into();
     s.connect(server)?; // only this server can answer
     s.send(&q)?;
@@ -274,7 +315,7 @@ impl Proxy {
     /// Another port of our own range, away from `used` (ports of other tunnels). The start is random, so that a port
     /// an app still remembers from a deleted tunnel is unlikely to become another tunnel's.
     pub fn start_new(used: &[u16]) -> Result<Proxy> {
-        let first = unsafe { libc::arc4random_uniform(900) } as u16;
+        let first = (tunnel_core::random_u32() % 900) as u16;
         (0..900).map(|i| 17080 + (first + i) % 900).filter(|p| !used.contains(p)).find_map(|p| Proxy::start(p).ok())
             .ok_or_else(|| anyhow!("no free local port"))
     }
@@ -609,7 +650,6 @@ fn relay(sh: &Shared, c: TcpStream, s: TcpStream, route: &Arc<Route>, one: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     fn direct(nets: &[&str], dns: Vec<SocketAddr>) -> Route {
         Route { index: None, nets: nets.iter().map(|n| n.parse().unwrap()).collect(), v4: true, v6: false, dns }
@@ -623,7 +663,7 @@ mod tests {
             ..Default::default()
         };
         let t = Tunnel { name: "office".into(), mode: tunnel_core::Mode::Split, config, split: vec!["198.51.100.43".into()] };
-        assert_eq!(Route::of("lo0", &t).unwrap().inside(), Some("198.51.100.43:9".parse().unwrap()));
+        assert_eq!(Route::of(if cfg!(target_os = "macos") { "lo0" } else if cfg!(windows) { "Loopback Pseudo-Interface 1" } else { "lo" }, &t).unwrap().inside(), Some("198.51.100.43:9".parse().unwrap()));
     }
 
     /// A web server that answers every connection with the request line it got.
@@ -664,7 +704,7 @@ mod tests {
     }
 
     fn curl(proxy: &str, url: &str, extra: &[&str]) -> (bool, String) {
-        let o = Command::new("/usr/bin/curl").args(["-q", "-s", "-m", "10", "--noproxy", "", "-x", proxy]).args(extra).arg(url).output().unwrap();
+        let o = crate::client::curl().args(["-q", "-s", "-m", "10", "--noproxy", "", "-x", proxy]).args(extra).arg(url).output().unwrap();
         (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string())
     }
 
@@ -747,7 +787,7 @@ mod tests {
         let own = UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("192.0.2.1:9").and_then(|()| s.local_addr()));
         if let Ok(a) = own {
             let e = r.connect(SocketAddr::new(a.ip(), 22)).unwrap_err().to_string();
-            assert!(e.contains("is this Mac"), "{e}");
+            assert!(e.contains("is this computer"), "{e}");
         }
     }
 
