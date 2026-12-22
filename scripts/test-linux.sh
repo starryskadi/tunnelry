@@ -48,7 +48,7 @@ ask() { sudo -u t1 --preserve-env=CK,SP python3 /tmp/ask.py "$@"; }
 get() { sudo -u t1 curl -s -m 4 "${@:2}" "http://$1/" || echo none; }
 
 # as the app installs it, but under another name
-install -m 755 "$bin/tunnel-helper" /usr/local/libexec/tunnelry-test
+mkdir -p /usr/local/libexec; install -m 755 "$bin/tunnel-helper" /usr/local/libexec/tunnelry-test
 systemd-run -q --unit tunnelry-test -p KillMode=process -p Restart=always -p RestartSec=1 /usr/local/libexec/tunnelry-test --uid "$me"; sleep 1
 is "status" "$(ask status)" none
 is "another user is kept out" "$(sudo -u t2 python3 /tmp/ask.py status 2>/dev/null)" ""

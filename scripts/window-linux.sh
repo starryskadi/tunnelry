@@ -8,7 +8,7 @@ Xvfb :9 -screen 0 1100x820x24 >/dev/null 2>&1 & sleep 2; openbox >/dev/null 2>&1
 tunnelry & app=$!; sleep 8
 kill -0 $app
 import -window root dist/window-linux.png
-colors=$(identify -format %k dist/window-linux.png); echo "$colors colors"
+light=$(convert dist/window-linux.png -crop 1x1+700+600 -format '%[fx:100*intensity]' info:); echo "brightness inside the window: $light"
 kill $app
-[ "$colors" -gt 100 ] # an empty window has a handful
+[ "${light%.*}" -gt 80 ] # a window that shows nothing is black
 sudo apt-get remove -y -qq tunnelry >/dev/null

@@ -45,6 +45,7 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
+          sudo apt-get install -y -qq pkexec >/dev/null
           cp target/release/tunnel-helper target/debug/
           cargo test --locked -p app installs_and_removes -- --ignored --nocapture
       - name: Install the package and open the window

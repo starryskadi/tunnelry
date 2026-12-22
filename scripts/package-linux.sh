@@ -34,7 +34,7 @@ Maintainer: Tunnelry <25404467+starryskadi@users.noreply.github.com>
 Homepage: https://github.com/starryskadi/tunnelry
 Section: net
 Priority: optional
-Depends: libc6 (>= 2.35), libgcc-s1, libfreetype6, libxcb1, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, mesa-vulkan-drivers, iproute2, curl, polkitd | policykit-1, systemd
+Depends: libc6 (>= 2.35), libgcc-s1, libfreetype6, libxcb1, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, mesa-vulkan-drivers, iproute2, curl, pkexec, systemd
 Description: Several WireGuard VPNs at once
  Keep several VPNs connected at the same time, and choose for each what uses
  it: all traffic, or only the addresses and apps on its list.

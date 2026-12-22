@@ -67,7 +67,6 @@ jobs:
         run: |
           python3 scripts/licenses.py ${{ matrix.target }} > THIRD-PARTY-LICENSES.txt
           scripts/package-linux.sh
-      - run: scripts/window-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-${{ matrix.arch }}
@@ -75,6 +74,31 @@ jobs:
             dist/*.deb
             dist/*.tar.gz
           if-no-files-found: error
+
+  # the packages must also run on a newer system than the one they were built on
+  linux-window:
+    needs: linux
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist
+      - run: sudo apt-get update -qq && scripts/window-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: window-linux-${{ matrix.arch }}
+          path: dist/*.png
 
   windows:
     runs-on: windows-2025
@@ -107,7 +131,7 @@ jobs:
 
   # apart from the build: only this job may write, and it runs none of the project's or its dependencies' code
   publish:
-    needs: [mac, linux, windows]
+    needs: [mac, linux, linux-window, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -138,7 +162,7 @@ jobs:
           | --- | --- |
           | Mac with Apple Silicon, macOS 13 or later | `apple-silicon.zip` |
           | Windows 10 (2004) or later, Intel or AMD | `windows-x64.zip` |
-          | Ubuntu 22.04, Debian 12 or later | `amd64.deb`, or `arm64.deb` for ARM |
+          | Ubuntu 24.04, Debian 13 or later | `amd64.deb`, or `arm64.deb` for ARM |
           | Other Linux with systemd | `.tar.gz` |
 
           The app is not signed by Apple or Microsoft, so your system warns you the first time: see

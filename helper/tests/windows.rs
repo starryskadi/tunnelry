@@ -21,6 +21,7 @@ const ME: Ipv4Addr = Ipv4Addr::new(10, 88, 0, 2);
 const LISTED: &str = "198.51.100.7:7";
 const OTHER: &str = "203.0.113.7:7";
 const DNS: &str = "10.88.0.53";
+const FAR: &str = "192.0.2.77";
 
 fn run(program: &str, args: &[&str]) -> (bool, String) {
     let o = Command::new(program).args(args).output().unwrap();
@@ -238,8 +239,19 @@ fn everything() {
     helper(&Request::Down { name: "Test VPN".into() });
 
     // everything
-    let i = up(Mode::Full, "0.0.0.0/0");
+    // the server of the test is on this computer; a second one elsewhere shows the way kept free outside the tunnel
+    let full = || {
+        let mut c = config("0.0.0.0/0");
+        c.peers.push(Peer { public_key: tunnel_core::public_key(&tunnel_core::generate_private_key()).unwrap(), endpoint: Some(format!("{FAR}:51820")),
+                            allowed_ips: vec!["203.0.113.200/32".into()], ..Default::default() });
+        let r = helper(&Request::Up { name: "Test VPN".into(), mode: Mode::Full, config: c });
+        assert_eq!(r.error, None);
+        r.tunnels[0].interface.clone()
+    };
+    let i = full();
     assert_eq!(ask(OTHER, None), me, "all traffic");
+    let way = show("way to the server", &format!("(Find-NetRoute -RemoteIPAddress {FAR} | Select-Object -First 1).IPAddress"));
+    assert_eq!(way, real.to_string(), "the server is reached outside the tunnel");
     let name = |n: &str| (n, 80).to_socket_addrs().map(|a| a.map(|a| a.ip()).collect::<Vec<IpAddr>>()).unwrap_or_default();
     assert_eq!(name("name.tunnelry.test"), ["10.88.0.99".parse::<IpAddr>().unwrap()], "names are looked up through the tunnel");
     // the DNS server of the real network, asked directly over the real network
@@ -264,11 +276,11 @@ fn everything() {
     assert_eq!(ask(OTHER, None), None, "direct again");
     println!("DNS after the crash: {:?}", direct("8.8.8.8:53"));
     assert!(direct("8.8.8.8:53").is_ok(), "the filter ended with the service");
-    let left = show("left behind", &format!("Get-NetRoute -DestinationPrefix {real}/32 -ErrorAction SilentlyContinue | Where-Object Protocol -eq NetMgmt; Get-NetAdapter -IncludeHidden | Where-Object Name -like 'tunnelry*'"));
+    let left = show("left behind", &format!("Get-NetRoute -DestinationPrefix {FAR}/32 -ErrorAction SilentlyContinue | Where-Object Protocol -eq NetMgmt; Get-NetAdapter -IncludeHidden | Where-Object Name -like 'tunnelry*'"));
     assert!(left.is_empty(), "{left}");
 
     // once more after the crash, then stopped in an orderly way
-    up(Mode::Full, "0.0.0.0/0");
+    full();
     assert_eq!(ask(OTHER, None), me);
     let state = r"C:\Program Files\Tunnelry Helper\state";
     for f in std::fs::read_dir(state).unwrap().flatten() {
@@ -281,5 +293,5 @@ fn everything() {
     assert!(!std::path::Path::new(state).parent().unwrap().exists());
     assert!(!run("sc.exe", &["query", "TunnelryHelper"]).0, "the service is gone");
     assert_eq!(ask(OTHER, None), None, "direct again");
-    assert!(show("left behind", &format!("Get-NetRoute -DestinationPrefix {real}/32 -ErrorAction SilentlyContinue | Where-Object Protocol -eq NetMgmt")).is_empty());
+    assert!(show("left behind", &format!("Get-NetRoute -DestinationPrefix {FAR}/32 -ErrorAction SilentlyContinue | Where-Object Protocol -eq NetMgmt")).is_empty());
 }

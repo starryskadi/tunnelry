@@ -170,6 +170,9 @@ fn add_route(l: NET_LUID_LH, net: IpAddr, prefix: u8, hop: IpAddr, metric: u32) 
 }
 
 pub fn add_host(ip: &IpAddr, gw: &str) -> Result<()> {
+    if own_addresses(ip.is_ipv6()).iter().any(|(_, a)| a == ip) {
+        return Ok(()); // a server on this computer: the router would not send it back
+    }
     let (l, hop) = gw.split_once(' ').ok_or_else(|| anyhow!("bad gateway"))?;
     add_route(NET_LUID_LH { Value: l.parse()? }, *ip, if ip.is_ipv4() { 32 } else { 128 }, hop.parse()?, 0)
 }
@@ -251,18 +254,23 @@ pub fn follow(iface: &str) {
     }
 }
 
-/// An address given to it by `set_up`: Windows itself adds a link-local one for IPv6.
-fn has_address(l: NET_LUID_LH, v6: bool) -> bool {
+/// The addresses of this computer, with the interface of each.
+fn own_addresses(v6: bool) -> Vec<(u64, IpAddr)> {
     let mut t: *mut MIB_UNICASTIPADDRESS_TABLE = null_mut();
     unsafe {
         if GetUnicastIpAddressTable(if v6 { AF_INET6 } else { AF_INET }, &mut t) != 0 {
-            return false;
+            return vec![];
         }
-        let found = std::slice::from_raw_parts((&raw const (*t).Table).cast::<MIB_UNICASTIPADDRESS_ROW>(), (*t).NumEntries as usize).iter()
-            .any(|r| r.InterfaceLuid.Value == l.Value && ip_of(&r.Address).is_some_and(|ip| !matches!(ip, IpAddr::V6(a) if a.is_unicast_link_local())));
+        let out = std::slice::from_raw_parts((&raw const (*t).Table).cast::<MIB_UNICASTIPADDRESS_ROW>(), (*t).NumEntries as usize).iter()
+            .filter_map(|r| Some((r.InterfaceLuid.Value, ip_of(&r.Address)?))).collect();
         FreeMibTable(t.cast());
-        found
+        out
     }
+}
+
+/// An address given to it by `set_up`: Windows itself adds a link-local one for IPv6.
+fn has_address(l: NET_LUID_LH, v6: bool) -> bool {
+    own_addresses(v6).iter().any(|(i, ip)| *i == unsafe { l.Value } && !matches!(ip, IpAddr::V6(a) if a.is_unicast_link_local()))
 }
 
 pub fn add_net(iface: &str, net: &ipnet::IpNet) -> Result<Vec<String>> {

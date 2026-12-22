@@ -46,7 +46,8 @@ You need 64-bit Windows 10 (version 2004) or later, on an Intel or AMD processor
 
 ### Linux
 
-You need a 64-bit distribution with systemd, such as Ubuntu 22.04 or Debian 12, or later, and a graphics driver with Vulkan.
+You need a 64-bit distribution with systemd, such as Ubuntu 24.04 or Debian 13, or later, and a graphics driver with Vulkan.
+It also starts on Ubuntu 22.04 and Debian 12, but without a graphics card (in a virtual machine) the window stays black there.
 
 1. Install the package, `amd64` for Intel and AMD or `arm64` for ARM: `sudo apt install ./tunnelry_*_amd64.deb`. On other
    distributions, unpack the `.tar.gz` into `/`.

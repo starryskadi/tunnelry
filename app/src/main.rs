@@ -34,8 +34,13 @@ fn show(model: &Entity<Model>, cx: &mut App) {
         let _ = w.update(cx, |_, window, _| window.activate_window());
         return;
     }
+    // small screens: the title bar must stay visible, and the taskbar free
+    let bounds = match cx.primary_display().map(|d| d.visible_bounds()) {
+        Some(v) => Bounds::centered_at(v.center(), size(px(920.).min(v.size.width - px(16.)), px(720.).min(v.size.height - px(48.)))),
+        None => Bounds::centered(None, size(px(920.), px(720.)), cx),
+    };
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(920.), px(720.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(760.), px(480.))),
         titlebar: Some(TitlebarOptions { title: Some(APP_NAME.into()), ..Default::default() }),
         ..Default::default()
